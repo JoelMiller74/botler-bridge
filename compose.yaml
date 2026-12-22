@@ -1,0 +1,83 @@
+name: botler-bridge
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: botler-bridge-postgres
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TZ=${TZ:-UTC}
+      - POSTGRES_DB=${BOTLER_BRIDGE_PG_DB:-botler_bridge}
+      - POSTGRES_USER=${BOTLER_BRIDGE_PG_USER:-botler_bridge}
+      - POSTGRES_PASSWORD=${BOTLER_BRIDGE_PG_PASSWORD:?Set BOTLER_BRIDGE_PG_PASSWORD in .env}
+    volumes:
+      - botler_bridge_pg_data:/var/lib/postgresql/data
+    networks:
+      - botler-bridge-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${BOTLER_BRIDGE_PG_USER:-botler_bridge} -d ${BOTLER_BRIDGE_PG_DB:-botler_bridge}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  botler-bridge:
+    image: ghcr.io/joelmiller74/botler-bridge:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: botler-bridge
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8300}:8300"
+    networks:
+      - default
+      - botler-bridge-internal
+    environment:
+      - TZ=${TZ:-UTC}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - BOTLER_BRIDGE_DATABASE_URL=${BOTLER_BRIDGE_DATABASE_URL:-}
+      - BOTLER_BRIDGE_PG_HOST=${BOTLER_BRIDGE_PG_HOST:-postgres}
+      - BOTLER_BRIDGE_PG_PORT=${BOTLER_BRIDGE_PG_PORT:-5432}
+      - BOTLER_BRIDGE_PG_DB=${BOTLER_BRIDGE_PG_DB:-botler_bridge}
+      - BOTLER_BRIDGE_PG_USER=${BOTLER_BRIDGE_PG_USER:-botler_bridge}
+      - BOTLER_BRIDGE_PG_PASSWORD=${BOTLER_BRIDGE_PG_PASSWORD}
+      - BOTLER_BRIDGE_ADMIN_TOKEN=${BOTLER_BRIDGE_ADMIN_TOKEN:?Set BOTLER_BRIDGE_ADMIN_TOKEN in .env}
+      - BOTLER_BRIDGE_SESSION_SECRET=${BOTLER_BRIDGE_SESSION_SECRET:?Set BOTLER_BRIDGE_SESSION_SECRET in .env}
+      - BOTLER_BRIDGE_ALLOWED_COMMANDS=${BOTLER_BRIDGE_ALLOWED_COMMANDS:-uvx,npx,node,python,python3}
+      - BOTLER_BRIDGE_DEFAULT_IDLE_TIMEOUT=${BOTLER_BRIDGE_DEFAULT_IDLE_TIMEOUT:-900}
+    volumes:
+      - botler_bridge_cache:/cache
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8300/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  botler-bridge-internal:
+    internal: true
+
+volumes:
+  botler_bridge_pg_data:
+  botler_bridge_cache:

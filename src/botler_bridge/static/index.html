@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Botler Bridge — MCP Gateway</title>
+  <style>
+    :root {
+      --bg: #0b0f17; --surface: #121826; --surface-2: #182032; --border: #263148;
+      --text: #e6edf7; --muted: #8b9bb4; --accent: #38bdf8; --ok: #22c55e; --danger: #f43f5e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    .mono { font-family: var(--mono); }
+    .hidden { display: none !important; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 1.4rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+    header h1 { margin: 0; font-size: 1.05rem; letter-spacing: 0.02em; }
+    main { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.2rem; }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1.2rem; }
+    .tab { padding: 0.5rem 0.95rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+    .tab.active { background: var(--surface-2); color: var(--accent); border-color: var(--accent); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+    .card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.85rem; }
+    .btn { padding: 0.45rem 0.85rem; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 0.82rem; font-weight: 600; }
+    .btn.primary { background: var(--accent); color: #06101b; border-color: var(--accent); }
+    .btn.danger { background: rgba(244,63,94,0.14); color: var(--danger); border-color: rgba(244,63,94,0.4); }
+    .btn.sm { padding: 0.28rem 0.6rem; font-size: 0.76rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 0.6rem 0.55rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .badge { display: inline-block; padding: 0.14rem 0.45rem; border-radius: 999px; font-size: 0.72rem; border: 1px solid var(--border); color: var(--muted); }
+    .badge.ok { color: var(--ok); border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.1); }
+    .badge.accent { color: var(--accent); border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.1); }
+    .badge.err { color: var(--danger); border-color: rgba(244,63,94,0.45); background: rgba(244,63,94,0.1); }
+    .field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; }
+    .field label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    input, select, textarea { width: 100%; padding: 0.5rem 0.65rem; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 0.85rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+    .login-box { max-width: 400px; margin: 12vh auto; }
+    .key-banner { padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid rgba(34,197,94,0.5); background: rgba(34,197,94,0.1); margin-bottom: 1rem; font-size: 0.84rem; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 50; }
+    .modal { width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem; }
+    .toast { position: fixed; bottom: 1.2rem; right: 1.2rem; padding: 0.65rem 1rem; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--accent); font-size: 0.84rem; z-index: 60; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Botler Bridge</h1>
+      <div style="font-size:0.75rem;color:var(--muted)" class="mono">Authenticated Streamable HTTP MCP Gateway · /mcp/&lt;slug&gt;</div>
+    </div>
+    <button id="logout-btn" class="btn sm hidden" type="button">Sign Out</button>
+  </header>
+
+  <main>
+    <div id="login-view" class="card login-box hidden">
+      <h2 style="margin:0 0 0.4rem;font-size:1.05rem;">Admin Sign In</h2>
+      <p style="margin:0 0 1rem;font-size:0.82rem;color:var(--muted);">Enter your <span class="mono">BOTLER_BRIDGE_ADMIN_TOKEN</span> to manage connectors and client API keys.</p>
+      <form id="login-form">
+        <div class="field"><label>Admin Token</label><input id="admin-token-input" type="password" required /></div>
+        <button class="btn primary" type="submit" style="width:100%;">Sign In</button>
+      </form>
+    </div>
+
+    <div id="app-view" class="hidden">
+      <div class="tabs">
+        <button class="tab active" data-tab="connectors">Connectors</button>
+        <button class="tab" data-tab="keys">Client API Keys</button>
+        <button class="tab" data-tab="audit">Audit Log</button>
+      </div>
+      <div id="new-key-banner" class="key-banner hidden"></div>
+      <div id="tab-host"></div>
+    </div>
+  </main>
+
+  <div id="modal-root" class="modal-backdrop hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    let activeTab = "connectors";
+    let connectorsCache = [];
+    let allowedCommands = ["uvx", "npx", "node", "python", "python3"];
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg; el.classList.remove("hidden");
+      clearTimeout(el._t); el._t = setTimeout(() => el.classList.add("hidden"), 3500);
+    }
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    }
+    function closeModal() { document.getElementById("modal-root").classList.add("hidden"); }
+    function openModal(html) {
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `<div class="modal">${html}</div>`;
+      root.classList.remove("hidden");
+    }
+
+    async function renderTab() {
+      const host = document.getElementById("tab-host");
+      if (activeTab === "connectors") {
+        const data = await api("/api/connectors");
+        connectorsCache = data.connectors || [];
+        allowedCommands = data.allowed_commands || allowedCommands;
+        const origin = window.location.origin;
+        host.innerHTML = `
+          <div class="card">
+            <div class="card-hdr">
+              <div><strong>Managed MCP Connectors (${connectorsCache.length})</strong><div style="font-size:0.76rem;color:var(--muted);">Clients connect via <span class="mono">${esc(origin)}/mcp/&lt;slug&gt;</span> with a Bearer Client API Key.</div></div>
+              <button id="add-conn-btn" class="btn primary sm" type="button">+ Add Connector</button>
+            </div>
+            <table>
+              <thead><tr><th>Slug / Name</th><th>Transport</th><th>Target</th><th>Gateway Endpoint</th><th>Runtime</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${connectorsCache.map(c => `
+                  <tr>
+                    <td><strong class="mono">${esc(c.slug)}</strong><div style="font-size:0.75rem;color:var(--muted)">${esc(c.name)}</div></td>
+                    <td><span class="badge mono accent">${esc(c.transport)}</span></td>
+                    <td class="mono" style="font-size:0.76rem">${c.transport === "stdio" ? esc(c.command + " " + (c.args || []).join(" ")) : esc(c.url)}</td>
+                    <td class="mono" style="font-size:0.76rem">${esc(origin)}/mcp/${esc(c.slug)}</td>
+                    <td><span class="badge mono ${c.runtime?.active ? "ok" : c.runtime?.error ? "err" : ""}">${c.runtime?.active ? `active · ${c.runtime.tool_count}t` : c.runtime?.error ? "error" : "idle"}</span></td>
+                    <td style="white-space:nowrap;">
+                      <button class="btn sm c-test" data-slug="${esc(c.slug)}">Test</button>
+                      <button class="btn sm c-edit" data-id="${esc(c.id)}">Edit</button>
+                      <button class="btn sm danger c-del" data-id="${esc(c.id)}">Delete</button>
+                    </td>
+                  </tr>
+                `).join("") || `<tr><td colspan="6" style="color:var(--muted);">No connectors configured yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>`;
+        document.getElementById("add-conn-btn").onclick = () => openConnectorModal();
+        host.querySelectorAll(".c-edit").forEach(b => b.onclick = () => openConnectorModal(connectorsCache.find(x => x.id === b.dataset.id)));
+        host.querySelectorAll(".c-del").forEach(b => b.onclick = async () => {
+          await api(`/api/connectors/${encodeURIComponent(b.dataset.id)}`, { method: "DELETE" });
+          toast("Connector removed"); renderTab();
+        });
+        host.querySelectorAll(".c-test").forEach(b => b.onclick = async () => {
+          b.disabled = true; b.textContent = "Testing...";
+          try {
+            const res = await api(`/api/connectors/${encodeURIComponent(b.dataset.slug)}/test`, { method: "POST" });
+            toast(`${b.dataset.slug}: connected (${(res.tools || []).length} tools)`);
+            renderTab();
+          } catch (e) { toast(e.message); b.disabled = false; b.textContent = "Test"; }
+        });
+      } else if (activeTab === "keys") {
+        const data = await api("/api/keys");
+        const keys = data.keys || [];
+        host.innerHTML = `
+          <div class="card">
+            <div class="card-hdr">
+              <div><strong>Issued Client API Keys (${keys.length})</strong><div style="font-size:0.76rem;color:var(--muted);">Keys are SHA-256 hashed at rest. Issue separate keys for Botler, VS Code, or Antigravity.</div></div>
+              <button id="add-key-btn" class="btn primary sm" type="button">+ Issue API Key</button>
+            </div>
+            <table>
+              <thead><tr><th>Name</th><th>Prefix</th><th>Allowed Slugs</th><th>Last Used</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${keys.map(k => `
+                  <tr>
+                    <td><strong>${esc(k.name)}</strong><div style="font-size:0.75rem;color:var(--muted)">${esc(k.description)}</div></td>
+                    <td class="mono">${esc(k.key_prefix)}••••</td>
+                    <td class="mono">${esc((k.allowed_slugs || []).join(", "))}</td>
+                    <td class="mono" style="font-size:0.75rem">${esc(k.last_used_at || "never")}</td>
+                    <td><button class="btn sm danger k-del" data-id="${esc(k.id)}">Revoke</button></td>
+                  </tr>
+                `).join("") || `<tr><td colspan="5" style="color:var(--muted);">No client API keys issued yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>`;
+        document.getElementById("add-key-btn").onclick = openKeyModal;
+        host.querySelectorAll(".k-del").forEach(b => b.onclick = async () => {
+          await api(`/api/keys/${encodeURIComponent(b.dataset.id)}`, { method: "DELETE" });
+          toast("API key revoked"); renderTab();
+        });
+      } else {
+        const data = await api("/api/audit-logs");
+        const logs = data.logs || [];
+        host.innerHTML = `
+          <div class="card">
+            <div class="card-hdr"><strong>Audit Log (latest ${logs.length})</strong></div>
+            <table>
+              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+              <tbody>
+                ${logs.map(l => `
+                  <tr>
+                    <td class="mono" style="font-size:0.74rem">${esc(l.created_at)}</td>
+                    <td class="mono">${esc(l.actor)}</td>
+                    <td class="mono">${esc(l.action)}</td>
+                    <td class="mono">${esc(l.target)}</td>
+                  </tr>
+                `).join("") || `<tr><td colspan="4" style="color:var(--muted);">No audit events yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>`;
+      }
+    }
+
+    function openConnectorModal(c = null) {
+      const transport = c?.transport || "stdio";
+      const envLines = (c?.secrets?.env || []).map(e => `${e.name}=`).join("\n");
+      openModal(`
+        <h3 style="margin:0 0 0.85rem;">${c ? "Edit Connector" : "Add MCP Connector"}</h3>
+        <form id="conn-form">
+          <div class="grid-2">
+            <div class="field"><label>Slug (URL path /mcp/&lt;slug&gt;)</label><input name="slug" value="${esc(c?.slug || "")}" placeholder="proxmox" required /></div>
+            <div class="field"><label>Display Name</label><input name="name" value="${esc(c?.name || "")}" placeholder="Proxmox MCP" required /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Transport</label>
+              <select id="c-transport" name="transport">
+                <option value="stdio" ${transport === "stdio" ? "selected" : ""}>Local Stdio (uvx / npx / python / node)</option>
+                <option value="http" ${transport === "http" ? "selected" : ""}>Upstream Streamable HTTP</option>
+              </select>
+            </div>
+            <div class="field"><label>Idle Auto-Reap (sec)</label><input name="idle_timeout" type="number" value="${c?.idle_timeout || 900}" /></div>
+          </div>
+          <div id="c-stdio-fields" class="${transport === "stdio" ? "" : "hidden"}">
+            <div class="grid-2">
+              <div class="field"><label>Command (allowed: ${esc(allowedCommands.join(", "))})</label><input name="command" value="${esc(c?.command || "uvx")}" /></div>
+              <div class="field"><label>Args (space-separated)</label><input name="args" value="${esc((c?.args || []).join(" "))}" placeholder="proxmox-mcp-server" /></div>
+            </div>
+            <div class="field"><label>Environment Secrets (KEY=VALUE per line; leave VALUE blank to keep saved)</label><textarea name="env_lines" rows="4" class="mono" placeholder="API_KEY=secret_value">${esc(envLines)}</textarea></div>
+          </div>
+          <div id="c-http-fields" class="${transport === "http" ? "" : "hidden"}">
+            <div class="field"><label>Upstream HTTP URL</label><input name="url" type="url" value="${esc(c?.url || "")}" placeholder="https://mcp.example.com/mcp" /></div>
+            <div class="grid-2">
+              <div class="field"><label>Upstream Auth</label>
+                <select name="auth_type">
+                  <option value="none" ${(c?.auth_type || "none") === "none" ? "selected" : ""}>None</option>
+                  <option value="bearer" ${c?.auth_type === "bearer" ? "selected" : ""}>Bearer Token</option>
+                </select>
+              </div>
+              <div class="field"><label>Bearer Token (if Bearer)</label><input name="bearer_token" type="password" placeholder="${c?.secrets?.has_token ? "Saved — leave blank to keep" : ""}" /></div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:1rem;">
+            <button class="btn" type="button" onclick="closeModal()">Cancel</button>
+            <button class="btn primary" type="submit">Save Connector</button>
+          </div>
+        </form>
+      `);
+      document.getElementById("c-transport").onchange = (e) => {
+        const isStdio = e.target.value === "stdio";
+        document.getElementById("c-stdio-fields").classList.toggle("hidden", !isStdio);
+        document.getElementById("c-http-fields").classList.toggle("hidden", isStdio);
+      };
+      document.getElementById("conn-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const tr = fd.get("transport");
+        let secrets = {};
+        if (tr === "stdio") {
+          const env = String(fd.get("env_lines") || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+            const idx = l.indexOf("=");
+            return idx > 0 ? { name: l.slice(0, idx).trim(), value: l.slice(idx + 1) } : null;
+          }).filter(Boolean);
+          secrets = { env };
+        } else if (fd.get("auth_type") === "bearer") {
+          secrets = { token: String(fd.get("bearer_token") || "").trim() };
+        }
+        const payload = {
+          slug: fd.get("slug"),
+          name: fd.get("name"),
+          transport: tr,
+          url: fd.get("url") || "",
+          command: fd.get("command") || "",
+          args: String(fd.get("args") || "").trim().split(/\s+/).filter(Boolean),
+          auth_type: fd.get("auth_type") || "none",
+          idle_timeout: Number(fd.get("idle_timeout") || 900),
+          secrets,
+        };
+        try {
+          if (c) await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: "PUT", body: JSON.stringify(payload) });
+          else await api("/api/connectors", { method: "POST", body: JSON.stringify(payload) });
+          closeModal(); toast("Connector saved"); renderTab();
+        } catch (err) { toast(err.message); }
+      };
+    }
+
+    function openKeyModal() {
+      openModal(`
+        <h3 style="margin:0 0 0.85rem;">Issue Client API Key</h3>
+        <form id="key-form">
+          <div class="field"><label>Client Name</label><input name="name" placeholder="Botler Production" required /></div>
+          <div class="field"><label>Description</label><input name="description" placeholder="Used by Botler to invoke homelab MCP tools" /></div>
+          <div class="field"><label>Allowed Connector Slugs (comma-separated, or * for all)</label><input name="allowed_slugs" value="*" required /></div>
+          <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:1rem;">
+            <button class="btn" type="button" onclick="closeModal()">Cancel</button>
+            <button class="btn primary" type="submit">Issue Key</button>
+          </div>
+        </form>
+      `);
+      document.getElementById("key-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const slugs = String(fd.get("allowed_slugs") || "*").split(",").map(s => s.trim()).filter(Boolean);
+        try {
+          const res = await api("/api/keys", {
+            method: "POST",
+            body: JSON.stringify({ name: fd.get("name"), description: fd.get("description"), allowed_slugs: slugs }),
+          });
+          closeModal();
+          const banner = document.getElementById("new-key-banner");
+          banner.innerHTML = `<strong>Copy your new API key now (shown once):</strong><div class="mono" style="margin-top:0.35rem;word-break:break-all;">${esc(res.plaintext_key)}</div>`;
+          banner.classList.remove("hidden");
+          renderTab();
+        } catch (err) { toast(err.message); }
+      };
+    }
+
+    document.querySelectorAll(".tab").forEach(btn => btn.onclick = () => {
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active"); activeTab = btn.dataset.tab; renderTab();
+    });
+    document.getElementById("login-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/auth/login", { method: "POST", body: JSON.stringify({ token: document.getElementById("admin-token-input").value }) });
+        boot();
+      } catch (err) { toast(err.message); }
+    };
+    document.getElementById("logout-btn").onclick = async () => {
+      await api("/api/auth/logout", { method: "POST" }); boot();
+    };
+
+    async function boot() {
+      const me = await api("/api/auth/me");
+      document.getElementById("login-view").classList.toggle("hidden", me.authenticated);
+      document.getElementById("app-view").classList.toggle("hidden", !me.authenticated);
+      document.getElementById("logout-btn").classList.toggle("hidden", !me.authenticated);
+      if (me.authenticated) renderTab();
+    }
+    boot();
+  </script>
+</body>
+</html>
